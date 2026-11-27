@@ -2,15 +2,7 @@
 
 namespace Crlcu\AuthLog;
 
-use Illuminate\Contracts\Cache\Repository as CacheRepository;
-use Illuminate\Contracts\Container\Container;
-use Illuminate\Cookie\CookieJar;
-use Illuminate\Database\Eloquent\Builder;
-use Illuminate\Database\Eloquent\Collection;
-use Illuminate\Database\Eloquent\Model;
-use Illuminate\Http\Request;
-use Illuminate\Session\Store;
-use Illuminate\Support\Str;
+use Crlcu\AuthLog\Codes\OneTimeCodes;
 use Crlcu\AuthLog\Concerns\HasDevices;
 use Crlcu\AuthLog\Device\UserAgent;
 use Crlcu\AuthLog\Enums\AuthEventType;
@@ -23,6 +15,14 @@ use Crlcu\AuthLog\Models\AuthEvent;
 use Crlcu\AuthLog\Models\Device;
 use Crlcu\AuthLog\Suspicion\Detector;
 use Crlcu\AuthLog\Suspicion\Rules\TooManyFailedAttempts;
+use Illuminate\Contracts\Container\Container;
+use Illuminate\Cookie\CookieJar;
+use Illuminate\Database\Eloquent\Builder;
+use Illuminate\Database\Eloquent\Collection;
+use Illuminate\Database\Eloquent\Model;
+use Illuminate\Http\Request;
+use Illuminate\Session\Store;
+use Illuminate\Support\Str;
 
 /**
  * Records sign-ins against the device they come from and manages those
@@ -341,83 +341,42 @@ class Tracker
             return false;
         }
 
-        if ($device->verification_sent_at?->gt(now()->subSeconds((int) config('auth-log.verification.resend_cooldown_seconds')))) {
-            return false;
-        }
-
         $lastSignIn = $device->events()
             ->where('type', AuthEventType::Login)
             ->latest('id')
             ->first();
 
-        $this->issueVerificationCode($user, $device, $lastSignIn->suspicion_reasons ?? []);
-
-        return true;
+        return $this->issueVerificationCode($user, $device, $lastSignIn->suspicion_reasons ?? [], ignoreCooldown: false);
     }
 
     /**
      * Check a code typed on the device.
      *
-     * Wrong codes are counted per user over a time window, from the history,
-     * and nothing resets the count: not a new code, not signing in again with
-     * the password, not a new device. Whoever stole the password therefore
-     * gets a handful of guesses an hour. Reaching the limit signs the device
-     * out. A lock per user keeps parallel requests from guessing past it.
+     * Wrong codes follow the `device_verification` rules in
+     * `auth-log.codes.purposes`, counted per user from the history: nothing
+     * resets the count, not a new code, not signing in again with the
+     * password, not a new device. Whoever stole the password therefore gets a
+     * handful of guesses an hour. Reaching the limit signs the device out.
      */
     public function verify(Model $user, Device $device, #[\SensitiveParameter] string $code): VerificationResult
     {
-        $lock = $this->container->make(CacheRepository::class)
-            ->lock('auth-log:verify:'.$user->getMorphClass().':'.$user->getKey(), 10);
+        $device->refresh();
 
-        return $lock->block(5, function () use ($user, $device, $code) {
-            $device->refresh();
+        if (! $device->isAwaitingVerification()) {
+            return VerificationResult::Verified;
+        }
 
-            if (! $device->isAwaitingVerification()) {
-                return VerificationResult::Verified;
-            }
+        $result = $this->codes()->consume($user, OneTimeCodes::DEVICE_VERIFICATION, $code, $device);
 
-            if ($this->hasTooManyWrongCodes($user)) {
-                $this->signOutDevice($user, $device);
+        if ($result === VerificationResult::Verified) {
+            $device->forceFill(['verified_at' => now()])->save();
+        }
 
-                return VerificationResult::TooManyAttempts;
-            }
+        if ($result === VerificationResult::TooManyAttempts) {
+            $this->signOutDevice($user, $device);
+        }
 
-            if ($device->verificationCodeHasExpired()) {
-                return VerificationResult::Expired;
-            }
-
-            if (hash_equals((string) $device->verification_code_hash, $this->hashCode($code))) {
-                $device->forceFill([
-                    'verified_at' => now(),
-                    'verification_code_hash' => null,
-                ])->save();
-
-                $this->record(AuthEventType::Verified, $user, $device);
-
-                return VerificationResult::Verified;
-            }
-
-            $this->record(AuthEventType::VerificationFailed, $user, $device);
-
-            if ($this->hasTooManyWrongCodes($user)) {
-                $this->signOutDevice($user, $device);
-
-                return VerificationResult::TooManyAttempts;
-            }
-
-            return VerificationResult::Invalid;
-        });
-    }
-
-    private function hasTooManyWrongCodes(Model $user): bool
-    {
-        $wrongCodes = AuthEvent::query()
-            ->forAuthenticatable($user)
-            ->where('type', AuthEventType::VerificationFailed)
-            ->where('created_at', '>=', now()->subMinutes((int) config('auth-log.verification.attempts_window_minutes')))
-            ->count();
-
-        return $wrongCodes >= (int) config('auth-log.verification.max_attempts');
+        return $result;
     }
 
     /**
@@ -444,7 +403,7 @@ class Tracker
      *
      * @param  list<string>  $reasons
      */
-    public function record(AuthEventType $type, ?Model $user, ?Device $device = null, array $reasons = [], ?string $email = null): AuthEvent
+    public function record(AuthEventType $type, ?Model $user, ?Device $device = null, array $reasons = [], ?string $email = null, ?string $codePurpose = null): AuthEvent
     {
         $request = $this->request();
         $location = $this->locationResolver->resolve($request);
@@ -454,6 +413,7 @@ class Tracker
             'authenticatable_id' => $user?->getKey(),
             'device_id' => $device?->getKey(),
             'type' => $type,
+            'code_purpose' => $codePurpose,
             'email' => $email !== null ? Str::limit(Str::lower($email), 255, '') : null,
             'ip_address' => $request->ip(),
             'user_agent' => $request->userAgent() !== null ? Str::limit($request->userAgent(), 1024, '') : null,
@@ -478,30 +438,53 @@ class Tracker
             'session_id' => null,
         ])->save();
 
+        $this->codes()->forget($user, OneTimeCodes::DEVICE_VERIFICATION, $device);
+
         $this->record(AuthEventType::DeviceSignedOut, $user, $device);
     }
 
     /**
+     * Hold the device back until it enters a new emailed code.
+     *
      * @param  list<string>  $reasons
      */
-    private function issueVerificationCode(Model $user, Device $device, array $reasons): void
+    private function issueVerificationCode(Model $user, Device $device, array $reasons, bool $ignoreCooldown = true): bool
     {
-        $code = str_pad((string) random_int(0, 999999), 6, '0', STR_PAD_LEFT);
+        $issued = $this->codes()->issue($user, OneTimeCodes::DEVICE_VERIFICATION, $device, $ignoreCooldown);
 
-        $device->forceFill([
-            'verified_at' => null,
-            'verification_code_hash' => $this->hashCode($code),
-            'verification_sent_at' => now(),
-        ])->save();
+        if ($issued === null) {
+            return false;
+        }
 
-        $this->record(AuthEventType::VerificationSent, $user, $device);
+        $device->forceFill(['verified_at' => null])->save();
 
-        VerificationCodeIssued::dispatch($user, $device, $code, $reasons);
+        VerificationCodeIssued::dispatch($user, $device, $issued->code, $reasons, $issued->expiresAt);
+
+        return true;
     }
 
-    private function hashCode(#[\SensitiveParameter] string $code): string
+    /**
+     * The user's device in this browser, by its device cookie, if it has one.
+     */
+    public function deviceOnThisBrowser(Model $user): ?Device
     {
-        return hash_hmac('sha256', $code, (string) config('app.key'));
+        $deviceToken = $this->deviceToken($this->request(), issue: false);
+
+        return $deviceToken === null ? null : $this->findByDeviceToken($user, $deviceToken);
+    }
+
+    /**
+     * A hash of this browser's device cookie, issuing the cookie when asked
+     * and the browser has none, so a code can be tied to the browser that
+     * asked for it.
+     *
+     * @return ($issue is true ? string : string|null)
+     */
+    public function browserTokenHash(bool $issue): ?string
+    {
+        $deviceToken = $this->deviceToken($this->request(), $issue);
+
+        return $deviceToken === null ? null : hash('sha256', $deviceToken);
     }
 
     private function newDevice(Model $user, string $deviceToken): Device
@@ -586,6 +569,11 @@ class Tracker
 
         $user->setRememberToken(Str::random(60));
         $user::withoutTimestamps(fn () => $user->saveQuietly());
+    }
+
+    private function codes(): OneTimeCodes
+    {
+        return $this->container->make(OneTimeCodes::class);
     }
 
     private function request(): Request

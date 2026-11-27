@@ -2,9 +2,10 @@
 
 namespace Crlcu\AuthLog\Events;
 
+use Carbon\CarbonInterface;
+use Crlcu\AuthLog\Models\Device;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Foundation\Events\Dispatchable;
-use Crlcu\AuthLog\Models\Device;
 
 /**
  * A device needs the code before it can be used. The app sends the code;
@@ -22,5 +23,6 @@ class VerificationCodeIssued
         public Device $device,
         #[\SensitiveParameter] public string $code,
         public array $reasons,
+        public CarbonInterface $expiresAt,
     ) {}
 }

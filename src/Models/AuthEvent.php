@@ -3,20 +3,21 @@
 namespace Crlcu\AuthLog\Models;
 
 use Carbon\CarbonInterface;
+use Crlcu\AuthLog\Database\Factories\AuthEventFactory;
+use Crlcu\AuthLog\Enums\AuthEventType;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\MassPrunable;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\MorphTo;
-use Crlcu\AuthLog\Database\Factories\AuthEventFactory;
-use Crlcu\AuthLog\Enums\AuthEventType;
 
 /**
  * One entry in the sign-in history. Failed sign-ins for an email address
  * with no account have no authenticatable, only the email typed.
  *
  * @property AuthEventType $type
+ * @property string|null $code_purpose for the code events, the purpose the code was for
  * @property string|null $email
  * @property string|null $ip_address
  * @property string|null $user_agent

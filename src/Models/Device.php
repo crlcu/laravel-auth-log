@@ -3,13 +3,13 @@
 namespace Crlcu\AuthLog\Models;
 
 use Carbon\CarbonInterface;
+use Crlcu\AuthLog\Database\Factories\DeviceFactory;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\MassPrunable;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Database\Eloquent\Relations\MorphTo;
-use Crlcu\AuthLog\Database\Factories\DeviceFactory;
 
 /**
  * One browser a user signed in from, told apart by the device cookie.
@@ -29,7 +29,6 @@ use Crlcu\AuthLog\Database\Factories\DeviceFactory;
  * @property CarbonInterface $first_seen_at
  * @property CarbonInterface $last_seen_at
  * @property CarbonInterface|null $verified_at
- * @property CarbonInterface|null $verification_sent_at
  * @property CarbonInterface|null $signed_out_at
  * @property CarbonInterface|null $forgotten_at
  */
@@ -46,7 +45,6 @@ class Device extends Model
         'device_token_hash',
         'remember_token_hash',
         'session_id',
-        'verification_code_hash',
     ];
 
     protected static function newFactory(): DeviceFactory
@@ -60,7 +58,6 @@ class Device extends Model
             'first_seen_at' => 'datetime',
             'last_seen_at' => 'datetime',
             'verified_at' => 'datetime',
-            'verification_sent_at' => 'datetime',
             'signed_out_at' => 'datetime',
             'forgotten_at' => 'datetime',
         ];
@@ -80,6 +77,16 @@ class Device extends Model
     public function events(): HasMany
     {
         return $this->hasMany(AuthEvent::class);
+    }
+
+    /**
+     * The codes emailed to confirm this device.
+     *
+     * @return HasMany<OneTimeCode, $this>
+     */
+    public function oneTimeCodes(): HasMany
+    {
+        return $this->hasMany(OneTimeCode::class);
     }
 
     /**
@@ -112,12 +119,6 @@ class Device extends Model
     public function isAwaitingVerification(): bool
     {
         return $this->verified_at === null;
-    }
-
-    public function verificationCodeHasExpired(): bool
-    {
-        return $this->verification_sent_at === null
-            || $this->verification_sent_at->lte(now()->subMinutes((int) config('auth-log.verification.code_lifetime_minutes')));
     }
 
     /**
