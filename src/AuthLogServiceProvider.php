@@ -2,14 +2,15 @@
 
 namespace Crlcu\AuthLog;
 
-use Illuminate\Auth\AuthManager;
-use Illuminate\Contracts\Foundation\Application;
-use Illuminate\Support\Facades\Event;
-use Illuminate\Support\ServiceProvider;
+use Crlcu\AuthLog\Codes\OneTimeCodes;
 use Crlcu\AuthLog\Guard\TrackedSessionGuard;
 use Crlcu\AuthLog\KnownAccounts\Picker;
 use Crlcu\AuthLog\Listeners\RecordAuthEvents;
 use Crlcu\AuthLog\Location\LocationResolver;
+use Illuminate\Auth\AuthManager;
+use Illuminate\Contracts\Foundation\Application;
+use Illuminate\Support\Facades\Event;
+use Illuminate\Support\ServiceProvider;
 
 class AuthLogServiceProvider extends ServiceProvider
 {
@@ -18,6 +19,7 @@ class AuthLogServiceProvider extends ServiceProvider
         $this->mergeConfigFrom(__DIR__.'/../config/auth-log.php', 'auth-log');
 
         $this->app->scoped(Tracker::class);
+        $this->app->scoped(OneTimeCodes::class);
         $this->app->scoped(Picker::class);
         $this->app->bind(LocationResolver::class, fn (Application $app) => $app->make(config('auth-log.location_resolver')));
     }

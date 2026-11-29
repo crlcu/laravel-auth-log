@@ -15,7 +15,9 @@ use Crlcu\AuthLog\Suspicion\Rules\TooManyFailedAttempts;
 | AUTH_LOG_FAILED_ATTEMPTS_WINDOW (minutes), AUTH_LOG_KNOWN_COUNTRY_DAYS,
 | AUTH_LOG_CODE_LIFETIME (minutes), AUTH_LOG_CODE_MAX_ATTEMPTS,
 | AUTH_LOG_CODE_ATTEMPTS_WINDOW (minutes), AUTH_LOG_CODE_RESEND_COOLDOWN
-| (seconds) and AUTH_LOG_KNOWN_ACCOUNTS_LIMIT. Class names, routes, the
+| (seconds), the same four for login codes as AUTH_LOG_LOGIN_CODE_* and for
+| confirm codes as AUTH_LOG_CONFIRM_CODE_*, and
+| AUTH_LOG_KNOWN_ACCOUNTS_LIMIT. Class names, routes, the
 | known accounts' model and username must match the app's code, so they
 | stay here.
 |
@@ -100,20 +102,67 @@ return [
     |
     | Requests from a device awaiting its code are sent to `route`, except to
     | the routes in `allowed_routes`, so the user can still enter the code or
-    | sign out.
-    |
-    | `max_attempts` wrong codes per user within `attempts_window_minutes`
-    | sign the device out; neither a new code nor a new sign-in resets them.
+    | sign out. The code itself follows the `device_verification` rules under
+    | one-time codes below.
     |
     */
 
     'verification' => [
         'route' => 'device-verification.show',
         'allowed_routes' => ['device-verification.*', 'logout'],
-        'code_lifetime_minutes' => (int) env('AUTH_LOG_CODE_LIFETIME', 15),
-        'max_attempts' => (int) env('AUTH_LOG_CODE_MAX_ATTEMPTS', 5),
-        'attempts_window_minutes' => (int) env('AUTH_LOG_CODE_ATTEMPTS_WINDOW', 60),
-        'resend_cooldown_seconds' => (int) env('AUTH_LOG_CODE_RESEND_COOLDOWN', 60),
+    ],
+
+    /*
+    |--------------------------------------------------------------------------
+    | One-time codes
+    |--------------------------------------------------------------------------
+    |
+    | Codes emailed to a user, with rules for each purpose. A code passes only
+    | for its own purpose, and a new one replaces only that purpose's earlier
+    | codes. Add a purpose here to use OneTimeCodes for something else.
+    |
+    | - `length`: digits in the code, 4 to 12
+    | - `lifetime_minutes`: how long a code works
+    | - `max_attempts`: wrong codes allowed per user within
+    |   `attempts_window_minutes`; neither a new code nor a new sign-in
+    |   resets the count. A device reaching it for `device_verification` is
+    |   signed out.
+    | - `resend_cooldown_seconds`: how soon another code can be sent
+    | - `same_browser`: the code only works in the browser that asked for it,
+    |   told apart by the device cookie. Device codes are always tied to
+    |   their device.
+    |
+    */
+
+    'codes' => [
+        'purposes' => [
+            'device_verification' => [
+                'length' => 6,
+                'lifetime_minutes' => (int) env('AUTH_LOG_CODE_LIFETIME', 15),
+                'max_attempts' => (int) env('AUTH_LOG_CODE_MAX_ATTEMPTS', 5),
+                'attempts_window_minutes' => (int) env('AUTH_LOG_CODE_ATTEMPTS_WINDOW', 60),
+                'resend_cooldown_seconds' => (int) env('AUTH_LOG_CODE_RESEND_COOLDOWN', 60),
+                'same_browser' => false,
+            ],
+
+            'login' => [
+                'length' => 6,
+                'lifetime_minutes' => (int) env('AUTH_LOG_LOGIN_CODE_LIFETIME', 2),
+                'max_attempts' => (int) env('AUTH_LOG_LOGIN_CODE_MAX_ATTEMPTS', 10),
+                'attempts_window_minutes' => (int) env('AUTH_LOG_LOGIN_CODE_ATTEMPTS_WINDOW', 60),
+                'resend_cooldown_seconds' => (int) env('AUTH_LOG_LOGIN_CODE_RESEND_COOLDOWN', 60),
+                'same_browser' => true,
+            ],
+
+            'confirm' => [
+                'length' => 6,
+                'lifetime_minutes' => (int) env('AUTH_LOG_CONFIRM_CODE_LIFETIME', 10),
+                'max_attempts' => (int) env('AUTH_LOG_CONFIRM_CODE_MAX_ATTEMPTS', 5),
+                'attempts_window_minutes' => (int) env('AUTH_LOG_CONFIRM_CODE_ATTEMPTS_WINDOW', 60),
+                'resend_cooldown_seconds' => (int) env('AUTH_LOG_CONFIRM_CODE_RESEND_COOLDOWN', 60),
+                'same_browser' => true,
+            ],
+        ],
     ],
 
     /*
