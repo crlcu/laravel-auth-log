@@ -18,6 +18,7 @@ use Illuminate\Database\Eloquent\Relations\MorphTo;
  *
  * @property AuthEventType $type
  * @property string|null $code_purpose for the code events, the purpose the code was for
+ * @property string|null $method for sign-ins, how they happened when the app named it, e.g. "passkey"
  * @property string|null $email
  * @property string|null $ip_address
  * @property string|null $user_agent

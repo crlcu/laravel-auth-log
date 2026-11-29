@@ -15,7 +15,8 @@ use Crlcu\AuthLog\Suspicion\Rules\TooManyFailedAttempts;
 | AUTH_LOG_FAILED_ATTEMPTS_WINDOW (minutes), AUTH_LOG_KNOWN_COUNTRY_DAYS,
 | AUTH_LOG_CODE_LIFETIME (minutes), AUTH_LOG_CODE_MAX_ATTEMPTS,
 | AUTH_LOG_CODE_ATTEMPTS_WINDOW (minutes), AUTH_LOG_CODE_RESEND_COOLDOWN
-| (seconds), the same four for login codes as AUTH_LOG_LOGIN_CODE_*, and
+| (seconds), the same four for login codes as AUTH_LOG_LOGIN_CODE_* and for
+| confirm codes as AUTH_LOG_CONFIRM_CODE_*, and
 | AUTH_LOG_KNOWN_ACCOUNTS_LIMIT. Class names, routes, the
 | known accounts' model and username must match the app's code, so they
 | stay here.
@@ -150,6 +151,15 @@ return [
                 'max_attempts' => (int) env('AUTH_LOG_LOGIN_CODE_MAX_ATTEMPTS', 10),
                 'attempts_window_minutes' => (int) env('AUTH_LOG_LOGIN_CODE_ATTEMPTS_WINDOW', 60),
                 'resend_cooldown_seconds' => (int) env('AUTH_LOG_LOGIN_CODE_RESEND_COOLDOWN', 60),
+                'same_browser' => true,
+            ],
+
+            'confirm' => [
+                'length' => 6,
+                'lifetime_minutes' => (int) env('AUTH_LOG_CONFIRM_CODE_LIFETIME', 10),
+                'max_attempts' => (int) env('AUTH_LOG_CONFIRM_CODE_MAX_ATTEMPTS', 5),
+                'attempts_window_minutes' => (int) env('AUTH_LOG_CONFIRM_CODE_ATTEMPTS_WINDOW', 60),
+                'resend_cooldown_seconds' => (int) env('AUTH_LOG_CONFIRM_CODE_RESEND_COOLDOWN', 60),
                 'same_browser' => true,
             ],
         ],

@@ -40,6 +40,10 @@ class Tracker
 
     private ?string $issuedDeviceToken = null;
 
+    private ?string $signInMethod = null;
+
+    private bool $signInIsVerified = false;
+
     public function __construct(
         private Container $container,
         private Detector $detector,
@@ -77,10 +81,27 @@ class Tracker
     }
 
     /**
+     * Name how the next sign-in in this request happens, such as "passkey",
+     * for the history. When the method is a strong check on its own, pass
+     * `verified` so a suspicious sign-in is still flagged but skips the
+     * emailed code, and a device waiting for one counts as verified.
+     */
+    public function signInVia(string $method, bool $verified = false): void
+    {
+        $this->signInMethod = $method;
+        $this->signInIsVerified = $verified;
+    }
+
+    /**
      * Record a fresh sign-in (not a remember-me restore) and tie the session to the device.
      */
     public function signIn(Model $user): Device
     {
+        $method = $this->signInMethod;
+        $isVerified = $this->signInIsVerified;
+        $this->signInMethod = null;
+        $this->signInIsVerified = false;
+
         $request = $this->request();
         $deviceToken = $this->deviceToken($request, issue: true);
         $device = $this->findByDeviceToken($user, $deviceToken);
@@ -90,13 +111,24 @@ class Tracker
 
         $reasons = $this->quiet ? [] : $this->detector->detect($user, $location);
         $needsCode = ! $this->quiet
+            && ! $isVerified
             && (($reasons !== [] && ! AuthLog::skipsVerificationFor($user)) || ($device?->isAwaitingVerification() ?? false));
+        $wasAwaitingVerification = $device?->isAwaitingVerification() ?? false;
 
         $device ??= $this->newDevice($user, $deviceToken);
         $this->fillFromRequest($device, $request, $location);
         $device->signed_out_at = null;
         $device->forgotten_at = null;
+
+        if ($isVerified && $wasAwaitingVerification) {
+            $device->verified_at = now();
+        }
+
         $device->save();
+
+        if ($isVerified && $wasAwaitingVerification) {
+            $this->codes()->forget($user, OneTimeCodes::DEVICE_VERIFICATION, $device);
+        }
 
         $this->session()->put(self::SESSION_KEY, $device->getKey());
 
@@ -104,7 +136,7 @@ class Tracker
             return $device;
         }
 
-        $event = $this->record(AuthEventType::Login, $user, $device, $reasons);
+        $event = $this->record(AuthEventType::Login, $user, $device, $reasons, method: $method);
 
         if ($needsCode) {
             $this->issueVerificationCode($user, $device, $reasons);
@@ -403,7 +435,7 @@ class Tracker
      *
      * @param  list<string>  $reasons
      */
-    public function record(AuthEventType $type, ?Model $user, ?Device $device = null, array $reasons = [], ?string $email = null, ?string $codePurpose = null): AuthEvent
+    public function record(AuthEventType $type, ?Model $user, ?Device $device = null, array $reasons = [], ?string $email = null, ?string $codePurpose = null, ?string $method = null): AuthEvent
     {
         $request = $this->request();
         $location = $this->locationResolver->resolve($request);
@@ -414,6 +446,7 @@ class Tracker
             'device_id' => $device?->getKey(),
             'type' => $type,
             'code_purpose' => $codePurpose,
+            'method' => $method,
             'email' => $email !== null ? Str::limit(Str::lower($email), 255, '') : null,
             'ip_address' => $request->ip(),
             'user_agent' => $request->userAgent() !== null ? Str::limit($request->userAgent(), 1024, '') : null,

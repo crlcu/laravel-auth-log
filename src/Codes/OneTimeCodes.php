@@ -36,6 +36,12 @@ class OneTimeCodes
      */
     public const LOGIN = 'login';
 
+    /**
+     * A code a signed-in user enters to prove it is still them before a
+     * sensitive change, when they have no password to type.
+     */
+    public const CONFIRM = 'confirm';
+
     public function __construct(private Container $container) {}
 
     /**
