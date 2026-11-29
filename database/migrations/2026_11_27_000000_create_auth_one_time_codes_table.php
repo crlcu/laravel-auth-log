@@ -16,7 +16,8 @@ return new class extends Migration
     {
         Schema::create('auth_one_time_codes', function (Blueprint $table) {
             $table->id();
-            $table->morphs('authenticatable');
+            // Named, as the generated name is longer than MySQL's 64 characters
+            $table->morphs('authenticatable', 'auth_one_time_codes_authenticatable_index');
             $table->string('purpose', 50);
             $table->foreignId('device_id')->nullable()->constrained('auth_devices')->cascadeOnDelete();
             $table->string('code_hash', 64);
