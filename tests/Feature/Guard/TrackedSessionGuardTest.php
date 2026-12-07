@@ -52,6 +52,61 @@ it('announces a device the user never signed in from before', function () {
     Event::assertDispatched(NewDeviceSignedIn::class, fn (NewDeviceSignedIn $event) => $event->device->is($newDevice) && $event->user->is($user));
 });
 
+it('does not announce new devices in the first day after the user first signed in', function () {
+    $this->freezeTime();
+    Event::fake([NewDeviceSignedIn::class]);
+    $user = User::factory()->create();
+    Device::factory()->for($user, 'authenticatable')->create(['first_seen_at' => now()->subHours(23)]);
+
+    signInFrom($this, $user);
+
+    Event::assertNotDispatched(NewDeviceSignedIn::class);
+});
+
+it('does not announce a new device on a network another of the user\'s devices signed in from lately', function (string $knownIpAddress, string $ipAddress) {
+    $this->freezeTime();
+    Event::fake([NewDeviceSignedIn::class]);
+    $user = User::factory()->create();
+    $device = Device::factory()->for($user, 'authenticatable')->create();
+    AuthEvent::factory()->for($user, 'authenticatable')->for($device)->create(['ip_address' => $knownIpAddress, 'created_at' => now()->subDays(29)]);
+
+    $this->withServerVariables(['REMOTE_ADDR' => $ipAddress]);
+    signInFrom($this, $user);
+
+    Event::assertNotDispatched(NewDeviceSignedIn::class);
+})->with([
+    'same IPv4 address' => ['203.0.113.7', '203.0.113.7'],
+    'another address in the same IPv6 /64' => ['2a02:2f0e:3c01:1400::1', '2a02:2f0e:3c01:1400:4ddc:cfc0:44f1:e1e2'],
+]);
+
+it('announces a new device on a network the user has not signed in from lately', function (string $knownIpAddress, int $daysAgo) {
+    $this->freezeTime();
+    Event::fake([NewDeviceSignedIn::class]);
+    $user = User::factory()->create();
+    $device = Device::factory()->for($user, 'authenticatable')->create();
+    AuthEvent::factory()->for($user, 'authenticatable')->for($device)->create(['ip_address' => $knownIpAddress, 'created_at' => now()->subDays($daysAgo)]);
+
+    $this->withServerVariables(['REMOTE_ADDR' => '2a02:2f0e:3c01:1400::1']);
+    signInFrom($this, $user);
+
+    Event::assertDispatched(NewDeviceSignedIn::class);
+})->with([
+    'another IPv6 /64' => ['2a02:2f0e:3c01:1401::1', 1],
+    'the same network over 30 days ago' => ['2a02:2f0e:3c01:1400::1', 31],
+]);
+
+it('announces every new device when both checks are turned off', function () {
+    config(['auth-log.new_devices.settling_in_hours' => 0, 'auth-log.new_devices.known_network_days' => 0]);
+    Event::fake([NewDeviceSignedIn::class]);
+    $user = User::factory()->create();
+    $device = Device::factory()->for($user, 'authenticatable')->create(['first_seen_at' => now()->subHour()]);
+    AuthEvent::factory()->for($user, 'authenticatable')->for($device)->create(['ip_address' => '127.0.0.1']);
+
+    signInFrom($this, $user);
+
+    Event::assertDispatched(NewDeviceSignedIn::class);
+});
+
 it('does not announce the first device a user signs in from', function () {
     Event::fake([NewDeviceSignedIn::class]);
     $user = User::factory()->create();

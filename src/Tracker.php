@@ -4,6 +4,7 @@ namespace Crlcu\AuthLog;
 
 use Crlcu\AuthLog\Codes\OneTimeCodes;
 use Crlcu\AuthLog\Concerns\HasDevices;
+use Crlcu\AuthLog\Device\NewDeviceAnnouncement;
 use Crlcu\AuthLog\Device\UserAgent;
 use Crlcu\AuthLog\Enums\AuthEventType;
 use Crlcu\AuthLog\Enums\VerificationResult;
@@ -140,7 +141,7 @@ class Tracker
 
         if ($needsCode) {
             $this->issueVerificationCode($user, $device, $reasons);
-        } elseif ($isNewDevice && $hadOtherDevices) {
+        } elseif ($isNewDevice && $hadOtherDevices && $this->container->make(NewDeviceAnnouncement::class)->isWorthIt($user, $event)) {
             NewDeviceSignedIn::dispatch($user, $device, $event);
         }
 

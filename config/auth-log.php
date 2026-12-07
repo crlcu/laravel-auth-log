@@ -11,7 +11,8 @@ use Crlcu\AuthLog\Suspicion\Rules\TooManyFailedAttempts;
 |
 | These can be changed per environment without publishing this file:
 | AUTH_LOG_COOKIE, AUTH_LOG_COOKIE_LIFETIME (minutes), AUTH_LOG_RETENTION_DAYS,
-| AUTH_LOG_ACTIVITY_THROTTLE (minutes), AUTH_LOG_FAILED_ATTEMPTS_THRESHOLD,
+| AUTH_LOG_ACTIVITY_THROTTLE (minutes), AUTH_LOG_NEW_DEVICE_SETTLING_IN_HOURS,
+| AUTH_LOG_NEW_DEVICE_KNOWN_NETWORK_DAYS, AUTH_LOG_FAILED_ATTEMPTS_THRESHOLD,
 | AUTH_LOG_FAILED_ATTEMPTS_WINDOW (minutes), AUTH_LOG_KNOWN_COUNTRY_DAYS,
 | AUTH_LOG_CODE_LIFETIME (minutes), AUTH_LOG_CODE_MAX_ATTEMPTS,
 | AUTH_LOG_CODE_ATTEMPTS_WINDOW (minutes), AUTH_LOG_CODE_RESEND_COOLDOWN
@@ -72,6 +73,24 @@ return [
     */
 
     'location_resolver' => CloudflareLocationResolver::class,
+
+    /*
+    |--------------------------------------------------------------------------
+    | New devices
+    |--------------------------------------------------------------------------
+    |
+    | NewDeviceSignedIn is not dispatched for a new device in the first
+    | `settling_in_hours` after the user's first sign-in, when people hop
+    | between an app's built-in browser and their own, nor when another of
+    | the user's devices signed in from the same network (IPv4 address or
+    | IPv6 /64) in the last `known_network_days`. 0 turns either check off.
+    |
+    */
+
+    'new_devices' => [
+        'settling_in_hours' => (int) env('AUTH_LOG_NEW_DEVICE_SETTLING_IN_HOURS', 24),
+        'known_network_days' => (int) env('AUTH_LOG_NEW_DEVICE_KNOWN_NETWORK_DAYS', 30),
+    ],
 
     /*
     |--------------------------------------------------------------------------

@@ -10,7 +10,8 @@ use Crlcu\AuthLog\Models\Device;
 /**
  * A user who already had a device signed in from one they never used before.
  * Not dispatched for a user's first device, nor for a flagged sign-in, which
- * gets a verification code instead.
+ * gets a verification code instead, nor for a device the user is likely
+ * behind (see NewDeviceAnnouncement).
  */
 class NewDeviceSignedIn
 {
